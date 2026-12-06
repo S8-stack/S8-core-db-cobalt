@@ -21,6 +21,7 @@ import com.s8.base.io.json.JSON_Lexicon;
 import com.s8.base.io.json.types.JSON_CompilingException;
 import com.s8.base.io.json.utilities.JOOS_BufferedFileWriter;
 import com.s8.bohr.io.lithium.codebase.LiCodebase;
+import com.s8.core.arch.silicon.SiEventListener;
 import com.s8.core.arch.silicon.SiliconEngine;
 import com.s8.core.arch.titanium.handlers.h3.H3MgHandler;
 import com.s8.core.arch.titanium.handlers.h3.H3MgIOModule;
@@ -156,6 +157,15 @@ public class SpaceMgDatabase extends H3MgHandler<SpaceMgStore> {
 		
 		lexicon.compose(writer, metadata, "   ", false);
 		writer.close();
+	}
+	
+	
+	/**
+	 * Stop all new operations, save assets and trigger onStopped
+	 * @param listener
+	 */
+	public void stop(SiEventListener listener) {
+		unmount(getLastOpTimestamp(), isDetachable -> listener.onHappened());
 	}
 	
 }
