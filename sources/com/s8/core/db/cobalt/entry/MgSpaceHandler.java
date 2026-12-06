@@ -54,7 +54,6 @@ public class MgSpaceHandler extends H3MgHandler<LiBranch> {
 	private final Path folderPath;
 	
 	
-	
 	/**
 	 * 
 	 * @param ng

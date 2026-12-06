@@ -1,12 +1,13 @@
 package com.s8.core.db.cobalt.store;
 
-import java.io.IOException;
 import java.util.concurrent.CompletableFuture;
 
+import com.s8.api.S8;
 import com.s8.api.flow.S8User;
 import com.s8.api.flow.space.AccessSpaceS8Request;
 import com.s8.api.flow.space.AccessSpaceS8Response;
-import com.s8.api.flow.space.AccessSpaceS8Response.Status;
+import com.s8.api.flow.space.SpaceS8Status;
+import com.s8.api.log.S8LogEntryNature;
 import com.s8.core.arch.silicon.async.MthProfile;
 import com.s8.core.arch.titanium.databases.RequestDbMgOperation;
 import com.s8.core.arch.titanium.handlers.h3.ConsumeResourceMgAsyncTask;
@@ -25,7 +26,7 @@ class AccessSpaceOp extends RequestDbMgOperation<SpaceMgStore> {
 	/**
 	 * space-handler
 	 */
-	public final SpaceMgDatabase spaceHandler;
+	public final SpaceMgDatabase spaceDbHandler;
 
 
 
@@ -33,10 +34,9 @@ class AccessSpaceOp extends RequestDbMgOperation<SpaceMgStore> {
 	 * space-id
 	 */
 	public final AccessSpaceS8Request request;
-	
-	
-	public final CompletableFuture<AccessSpaceS8Response> future;
 
+
+	public final CompletableFuture<AccessSpaceS8Response> future;
 
 	/**
 	 * 
@@ -44,9 +44,10 @@ class AccessSpaceOp extends RequestDbMgOperation<SpaceMgStore> {
 	 * @param onProcessed
 	 * @param onFailed
 	 */
-	public AccessSpaceOp(long timestamp, S8User initiator, SpaceMgDatabase handler, AccessSpaceS8Request request, CompletableFuture<AccessSpaceS8Response> future) {
+	public AccessSpaceOp(long timestamp, S8User initiator, SpaceMgDatabase handler, AccessSpaceS8Request request, 
+			CompletableFuture<AccessSpaceS8Response> future) {
 		super(timestamp, initiator);
-		this.spaceHandler = handler;
+		this.spaceDbHandler = handler;
 		this.request = request;
 		this.future = future;
 	}
@@ -54,13 +55,13 @@ class AccessSpaceOp extends RequestDbMgOperation<SpaceMgStore> {
 
 	@Override
 	public SpaceMgDatabase getHandler() {
-		return spaceHandler;
+		return spaceDbHandler;
 	}
 
 
 	@Override
 	public ConsumeResourceMgAsyncTask<SpaceMgStore> createAsyncTask() {
-		return new ConsumeResourceMgAsyncTask<SpaceMgStore>(spaceHandler) {
+		return new ConsumeResourceMgAsyncTask<SpaceMgStore>(spaceDbHandler) {
 
 
 			@Override
@@ -74,32 +75,52 @@ class AccessSpaceOp extends RequestDbMgOperation<SpaceMgStore> {
 			}
 
 			@Override
-			public boolean consumeResource(SpaceMgStore store) throws IOException {
+			public boolean consumeResource(SpaceMgStore store) {
+
+				try {
+					MgSpaceHandler spaceHandler = store.getSpaceHandler(request.spaceId);
 
 
-				MgSpaceHandler spaceHandler = store.getSpaceHandler(request.spaceId);
+					if(spaceHandler != null) {
+						/* exit point 1 -> continue */
+						spaceHandler.accessSpace(timeStamp, initiator, request, future);
+					}
+					else {
 
-				if(spaceHandler != null) {
-					/* exit point 1 -> continue */
-					spaceHandler.accessSpace(timeStamp, initiator, request, future);
+						/* exit point 2 -> soft fail */
+						future.complete(new AccessSpaceS8Response(SpaceS8Status.SPACE_DOES_NOT_EXIST, 0x00L));
+
+					}
+
 				}
-				else {
-					
-					/* exit point 2 -> soft fail */
-					future.complete(new AccessSpaceS8Response(Status.SPACE_DOES_NOT_EXIST, null));
-					
+				catch(Exception exception) {
+					/* exit point 3 -> hard fail */
+					S8.LOG.record(S8LogEntryNature.EXCEPTION, getClass(), initiator, exception.getMessage(), S8.LOG.format(exception));
+					exception.printStackTrace();
+					future.complete(new AccessSpaceS8Response(SpaceS8Status.INTERNAL_ERROR, 0x00L));
+					return false;
 				}
+				catch(Error error) {
+					/* exit point 3 -> hard fail */
+					S8.LOG.record(S8LogEntryNature.ERROR, getClass(), initiator, error.getMessage(), S8.LOG.format(error));
+					error.printStackTrace();
+					future.complete(new AccessSpaceS8Response(SpaceS8Status.INTERNAL_ERROR, 0x00L));
+					return false;
+				}
+
 
 				/* no new space created */
 				return false;
 			}
 
+
 			@Override
-			public void catchException(Exception exception) {
-				
-				/* exit point 3 -> hard fail */
-				future.complete(new AccessSpaceS8Response(Status.INTERNAL_ERROR, null));
+			public void onExceptionOccured(Exception exception) {
+				S8.LOG.record(S8LogEntryNature.EXCEPTION, getClass(), initiator, exception.getMessage(), S8.LOG.format(exception));
+				exception.printStackTrace();
+				future.complete(new AccessSpaceS8Response(SpaceS8Status.INTERNAL_ERROR, 0x00L));
 			}
+
 		};
 	}
 
